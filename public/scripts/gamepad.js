@@ -17,8 +17,8 @@
  *   A, X                 rotate right (clockwise)
  *   B, Y                 rotate left
  *   L, R, ZL, ZR         hold
- *   A or +               single player: press the button on a message
- *                        (GAME OVER: EXIT) or the connect screen's START
+ * On every menu the controller moves a box between the buttons instead
+ * (scripts/padMenu.js), from its first button press and whichever way you play.
  * Rotate and hold happen once per press (holding the button doesn't keep
  * spinning the pill, as in the real game); moving and dropping repeat.
  *
@@ -47,6 +47,7 @@
  */
 
 "use strict"
+import { menuOpen, readMenus } from "./padMenu.js"
 
 const glog = (type, details) => window.gameLog && window.gameLog.event(type, details) // scripts/gameLog.js
 const PAD_KEYS = { left: 'a', right: 'd', rotateLeft: 'w', rotateRight: 'Shift', drop: 's', hold: 'c' }
@@ -61,15 +62,13 @@ const MINUS = 8
 const BY_POSITION = { a: 1, b: 0, x: 3, y: 2 } // Chrome, WebHID
 const BY_LETTER = { a: 0, b: 1, x: 2, y: 3 }   // Safari (macOS's GameController), for Nintendo controllers
 const STICK = 0.5               // how far the stick must lean to count as a press
-const MESSAGE_DELAY = 1000      // a message is up this long before A presses its button, so mashing A doesn't hit EXIT
 const PLAYER_LAMPS = [0x01, 0x03, 0x07, 0x0f, 0x09, 0x05, 0x0d, 0x06] // a Pro Controller's 4 lamps for players 1-8, as a Switch lights them
 
 const pad = window.padInput = {
     playing: false,      // single player: sending presses to the game
     held: new Set(),     // ...and the actions down right now
-    confirmDown: true,
-    target: null,        // the button A / + would press, and since when
-    targetSince: 0,
+    inMenu: false,       // a menu is up: the controller is moving its box (padMenu.js), not the pills
+    quiet: new Set(),    // ...and what was still down when it closed, which counts once it's pressed again
     listeners: new Set(),
     all: null,           // TV Room: fn({ key, action, pressed }), fn({ key, button: 'a' }) and fn({ key, button: 'pause' })
     allHeld: new Map(),  // ...controller key -> actions down
@@ -113,9 +112,9 @@ function controllers() {
     return list
 }
 
-/** Single player's controller: a Nintendo one if there is one, else the first */
+/** Single player's controller: the one that was used in the menus, else a Nintendo one if there is one, else the first */
 function current(list = controllers()) {
-    const found = list.find(c => isNintendo(c.gamepad)) || list[0]
+    const found = list.find(c => c.key === window.padMenu.owner) || list.find(c => isNintendo(c.gamepad)) || list[0]
     return found ? found.gamepad : null
 }
 
@@ -124,6 +123,13 @@ function faceButtons(gamepad) {
     const ua = navigator.userAgent
     const fromMacOS = /AppleWebKit/.test(ua) && !/Chrome\/|Chromium\/|Edg\//.test(ua) // Safari, and every browser on iOS
     return fromMacOS && gamepad.index !== 'hid' && isNintendo(gamepad) ? BY_LETTER : BY_POSITION
+}
+
+/** The buttons that say A and B: on an Xbox or PlayStation controller A is the bottom one (✕), and B (○) the one on the right */
+function menuButtons(gamepad) {
+    if (!isNintendo(gamepad)) return { a: 0, b: 1 }
+    const { a, b } = faceButtons(gamepad)
+    return { a, b }
 }
 
 function nameOf(gamepad) {
@@ -150,6 +156,8 @@ function actionsOf(gamepad) {
 /** Send presses to the game (single player was started with the controller) */
 function start() {
     pad.playing = true
+    const gamepad = current()
+    pad.quiet = gamepad ? actionsOf(gamepad) : new Set() // the A that pressed START
     wake()
 }
 
@@ -203,33 +211,6 @@ function showPlayer(key, player) {
     }
 }
 
-/** A screen with choices the D-pad moves between (data-pad-menu), if one is showing */
-function menuOnScreen() {
-    return [...document.querySelectorAll('[data-pad-menu]')].find(el => el.getClientRects().length) || null
-}
-
-/** The D-pad moves between a menu's buttons */
-function moveInMenu(menu, gamepad) {
-    const actions = actionsOf(gamepad)
-    const step = actions.has('left') ? -1 : actions.has('right') ? 1 : 0
-    const pressed = step && !pad.menuHeld
-    pad.menuHeld = !!step
-    if (!pressed) return
-    const buttons = [...menu.querySelectorAll('button:not(:disabled)')].filter(b => b.getClientRects().length)
-    buttons[(buttons.indexOf(document.activeElement) + step + buttons.length) % buttons.length].focus()
-}
-
-/** The button A / + should press now: a message's button, a menu's, or a visible START on the connect screen */
-function confirmTarget() {
-    const message = document.querySelector('.alert-overlay') || menuOnScreen()
-    if (message) {
-        const active = document.activeElement
-        return message.contains(active) && active.tagName === 'BUTTON' ? active : message.querySelector('button:not(:disabled)')
-    }
-    const button = document.querySelector('[data-pad-confirm]:not(:disabled)')
-    return button && button.getClientRects().length ? button : null
-}
-
 function sendKey(type, action) {
     document.dispatchEvent(new KeyboardEvent(type, { key: PAD_KEYS[action], bubbles: true, cancelable: true }))
 }
@@ -256,9 +237,11 @@ function tick() {
         lastNames = names
         for (const fn of pad.listListeners) fn(list)
     }
+    const used = readMenus(list.map(({ key, gamepad }) => ({ key, gamepad, ...menuButtons(gamepad) })))
     if (pad.playing || pad.listeners.size) readOne(list)
-    if (pad.all) readAll(list)
-    if (pad.playing || pad.listeners.size || pad.listListeners.size || pad.all) wake()
+    if (pad.all) readAll(list, used)
+    // With a controller here there's always something to read; without one, only if someone is waiting for it
+    if (list.length || pad.playing || pad.listeners.size || pad.listListeners.size || pad.all) wake()
 }
 
 /** Single player: one controller, as key presses */
@@ -267,24 +250,18 @@ function readOne(list) {
     const id = gamepad ? gamepad.index + ':' + gamepad.id : null
     if (id !== lastId) {
         lastId = id
-        pad.confirmDown = true // the press that woke the controller up is not an A press
         for (const fn of pad.listeners) fn(gamepad)
     }
-    const confirm = !!gamepad && (isDown(gamepad, faceButtons(gamepad).a) || isDown(gamepad, PLUS))
-    const confirmPressed = confirm && !pad.confirmDown
-    pad.confirmDown = confirm
-    const target = confirmTarget()
-    if (target !== pad.target) {
-        pad.target = target
-        pad.targetSince = performance.now()
+    // While a menu or a message is up the controller answers it instead of moving pills
+    if (menuOpen()) {
+        if (!pad.inMenu) releaseAll()
+        pad.inMenu = true
+        pad.quiet = gamepad ? actionsOf(gamepad) : new Set()
+        return
     }
-    const onMessage = !!(target && target.closest('.alert-overlay'))
-    const menu = menuOnScreen()
-    if (menu && gamepad) moveInMenu(menu, gamepad)
-    if (target && confirmPressed && performance.now() - pad.targetSince >= (onMessage ? MESSAGE_DELAY : 0)) target.click()
-
-    // While a message is up the controller answers it instead of moving pills
-    const now = pad.playing && gamepad && !onMessage && !menu ? actionsOf(gamepad) : new Set()
+    pad.inMenu = false
+    const now = pad.playing && gamepad ? actionsOf(gamepad) : new Set()
+    for (const action of pad.quiet) if (!now.delete(action)) pad.quiet.delete(action) // the A that pressed START doesn't also turn the first pill
     for (const action of now) {
         if (pad.held.has(action)) continue
         sendKey('keydown', action)
@@ -294,8 +271,8 @@ function readOne(list) {
     pad.held = now
 }
 
-/** TV Room: each controller's presses and releases, by its key, plus each new press of A */
-function readAll(list) {
+/** TV Room: each controller's presses and releases, by its key, plus each new press of A (not one a menu used) */
+function readAll(list, used) {
     const present = new Set()
     for (const { key, gamepad } of list) {
         present.add(key)
@@ -304,8 +281,8 @@ function readAll(list) {
         pad.allHeld.set(key, now)
         for (const action of now) if (!held.has(action)) pad.all({ key, action, pressed: true })
         for (const action of held) if (!now.has(action)) pad.all({ key, action, pressed: false })
-        const a = isDown(gamepad, faceButtons(gamepad).a)
-        if (a && !pad.allA.get(key)) pad.all({ key, button: 'a' })
+        const a = isDown(gamepad, menuButtons(gamepad).a)
+        if (a && !pad.allA.get(key) && !used.has(key)) pad.all({ key, button: 'a' })
         pad.allA.set(key, a)
         // + or - pauses (or resumes) the TV Room game
         const menu = isDown(gamepad, PLUS) || isDown(gamepad, MINUS)

@@ -217,12 +217,15 @@ $('partyLeave').onclick = () => {
 }
 $('partyCopy').onclick = function () {
     const link = $('partyLink').textContent
-    const done = () => {
-        this.textContent = '✅ COPIED!'
+    const say = (text) => {
+        this.textContent = text
         setTimeout(() => { this.textContent = '📋 COPY INVITE LINK' }, 1800)
     }
-    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(link).then(done, () => prompt('Copy this link:', link))
-    else prompt('Copy this link:', link)
+    const done = () => say('✅ COPIED!')
+    // A controller can't answer a prompt box
+    const ask = () => (document.body.classList.contains('pad-nav') ? say('CLICK HERE TO COPY') : prompt('Copy this link:', link))
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(link).then(done, ask)
+    else ask()
 }
 
 socket.on('partyKicked', () => {

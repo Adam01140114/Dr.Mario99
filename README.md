@@ -6,7 +6,7 @@ Dr. Mario like never before: a free multiplayer battle in your browser.
 
 - **TV Room:** put it on a TV and up to 20 people scan a QR code. Their phones become the controllers, with no app or sign-up. Teams and CPU players too.
 - **Multiplayer:** make a room for up to 8, or jump into Free Play.
-- **Single player:** with the keyboard, your phone, or a Nintendo Switch Pro Controller.
+- **Single player:** with the keyboard, your phone, or a Nintendo Switch Pro Controller. Controllers work in every menu too.
 
 Clear your viruses to send junk to your opponents. Clear them all first, or be the last one standing, to win.
 

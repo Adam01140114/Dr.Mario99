@@ -58,6 +58,7 @@ const $ = id => document.getElementById(id)
 const glog = (type, details) => window.gameLog && window.gameLog.event(type, details) // scripts/gameLog.js
 
 const tv = window.tvHost = {
+    wantsA,
     code: null,
     joinOrigin: null,
     lobby: [],          // players in the lobby, from the server
@@ -828,6 +829,12 @@ function onControllerInput({ key, action, pressed, button }) {
         return
     }
     if (player) handleInput({ player, action, pressed }, 'controller ' + key)
+}
+
+/** What A does on this controller when it isn't moving the menu's box (padMenu.js): 'claim' a waiting player, or its own player's READY / REMATCH */
+function wantsA(key) {
+    if (tv.bindings.has(key)) return 'player'
+    return waitingForController().length ? 'claim' : false
 }
 
 /** Players who chose CONTROLLER and don't have one yet, longest-waiting first */

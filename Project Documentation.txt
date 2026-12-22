@@ -281,8 +281,7 @@ nobody plays with lag (`public/scripts/partyClient.js`; server: PARTIES in
 - **FREE PLAY** first asks how you want to play, like Single Player (touch or keyboard, phone, Pro Controller).
   A phone pairs through a one-phone TV room that only passes its presses on (`pairOnly`, `tv.forFreePlay`).
   Then WHO'S PLAYING? (`#freeMode`, `askFreeMode`): SOLO finds a match; WITH A FRIEND opens the same create / join
-  screen as MULTIPLAYER (`openMenu(code, true)`). A controller works on these screens (`data-pad-menu` in
-  gamepad.js: D-pad to move, A to press)
+  screen as MULTIPLAYER (`openMenu(code, true)`)
 - **Free Play rooms** (`party.arena`): CREATE ROOM there makes a room of up to 100 with the same lobby (code, QR
   code, invite link, who's in), no CPUs or virus setting. Join with the code from either menu, or with the link.
   START (the host alone is enough) takes everyone into the 100-player match: anyone waiting for a Free Play match
@@ -519,10 +518,22 @@ arrow keys move between the choices, Escape goes back):
   the bottom = 0; Safari by letter, A = 0 (`faceButtons()`). Rotate and hold
   happen once per press (a held key repeats every 166 ms in Board.js, which
   made a slightly long press turn the pill back a split second later); moving
-  and dropping repeat while held. While a message is up
-  (GAME OVER), A or + presses its button instead, after one second so mashing
-  A doesn't hit EXIT. Polling runs on requestAnimationFrame, only while
-  playing or while the connect screen is open
+  and dropping repeat while held. Polling runs on requestAnimationFrame, only
+  while there's a controller or a screen is waiting for one
+- **Menus with a controller**: `scripts/padMenu.js`. Every screen (the start
+  screen, how to play, MULTIPLAYER, rooms, FREE PLAY, the TV Room's lobby, RULES,
+  results, REPLAYS) works from the controller's first press: D-pad / left stick
+  move a yellow box, A presses, B goes back (LEAVE ROOM and the TV Room's CANCEL
+  are only pointed at), + is START, the right stick scrolls, ◀ ▶ change a number,
+  and A on a name or a room code opens letters to pick from. A and B are the
+  letters on a Nintendo controller, ✕ / A (bottom) and ○ / B on others. The
+  screens are the `SCREENS` list there: a new screen needs a line. On a result A
+  counts after one second, so mashing it doesn't hit EXIT; an A still held from
+  START doesn't turn the first pill. In the TV Room a controller being waited for
+  is claimed with A first; a player's own says READY / REMATCH unless it has just
+  moved the box (`tvHost.wantsA`). `data-pad-skip` in the HTML: needs a real
+  click (Chrome's device list). Single player is played with the controller that
+  was used in the menus
 - **Chrome on a Mac**: Chrome reads Nintendo controllers itself instead of
   through macOS, and misses a Pro Controller paired over Bluetooth (Safari
   sees it; tested on macOS 15.6 with a genuine controller, 057e:2009). So the
@@ -622,7 +633,8 @@ SHARING AND SEARCH
 - The game is promoted openly as Dr. Mario, always with the line that it's an
   unofficial fan project, not affiliated with Nintendo (menu, previews, README, posts).
 - SHARE THIS GAME on the Multiplayer / Free Play results and on the phone's TV Room
-  result (`scripts/share.js`): the share sheet, or the link copied. Its `?ref=` shows
+  result (`scripts/share.js`): the share sheet, or the link copied (the website's address when
+  the game runs on localhost, which nobody else could open). Its `?ref=` shows
   on the stats page (`share`, `tv-share`).
 - `robots.txt` and `sitemap.xml` are for search engines; the file named after a key in
   `public/` proves ownership of the site to IndexNow (Bing and others).
